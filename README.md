@@ -5,6 +5,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 
 ## Progress
 - Day 1: Azure resources, Neon Postgres source, Olist loaded, change simulator
+- Day 2: ADF metadata-driven incremental pipeline (watermarks) → ADLS bronze Parquet; pipeline JSON in /adf
 
 ## Source data (initial load)
 | Table | Rows |
