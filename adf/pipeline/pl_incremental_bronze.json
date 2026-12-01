@@ -1,0 +1,190 @@
+{
+	"name": "pl_incremental_bronze",
+	"properties": {
+		"activities": [
+			{
+				"name": "GetControl",
+				"type": "Lookup",
+				"dependsOn": [],
+				"policy": {
+					"timeout": "0.12:00:00",
+					"retry": 0,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"source": {
+						"type": "PostgreSqlV2Source",
+						"query": "SELECT table_name, watermark_column,\n       to_char(last_watermark, 'YYYY-MM-DD HH24:MI:SS.US') AS last_wm\nFROM etl.watermark_control\nWHERE is_active\nORDER BY table_name",
+						"queryTimeout": "02:00:00"
+					},
+					"dataset": {
+						"referenceName": "ds_neon_query",
+						"type": "DatasetReference"
+					},
+					"firstRowOnly": false
+				}
+			},
+			{
+				"name": "ForEach1",
+				"type": "ForEach",
+				"dependsOn": [
+					{
+						"activity": "GetControl",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"userProperties": [],
+				"typeProperties": {
+					"items": {
+						"value": "@activity('GetControl').output.value",
+						"type": "Expression"
+					},
+					"batchCount": 4,
+					"activities": [
+						{
+							"name": "GetNewWatermark",
+							"type": "Lookup",
+							"dependsOn": [],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "PostgreSqlV2Source",
+									"query": {
+										"value": "SELECT to_char(\n         COALESCE(MAX(@{item().watermark_column}), '@{item().last_wm}'::timestamp),\n         'YYYY-MM-DD HH24:MI:SS.US') AS new_wm\nFROM legacy.@{item().table_name}",
+										"type": "Expression"
+									},
+									"queryTimeout": "02:00:00"
+								},
+								"dataset": {
+									"referenceName": "ds_neon_query",
+									"type": "DatasetReference"
+								},
+								"firstRowOnly": true
+							}
+						},
+						{
+							"name": "CopyIncremental",
+							"type": "Copy",
+							"dependsOn": [
+								{
+									"activity": "GetNewWatermark",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "PostgreSqlV2Source",
+									"query": {
+										"value": "SELECT * FROM legacy.@{item().table_name}\nWHERE @{item().watermark_column} >  '@{item().last_wm}'::timestamp\n  AND @{item().watermark_column} <= '@{activity('GetNewWatermark').output.firstRow.new_wm}'::timestamp",
+										"type": "Expression"
+									},
+									"queryTimeout": "02:00:00"
+								},
+								"sink": {
+									"type": "ParquetSink",
+									"storeSettings": {
+										"type": "AzureBlobFSWriteSettings"
+									},
+									"formatSettings": {
+										"type": "ParquetWriteSettings"
+									}
+								},
+								"enableStaging": false,
+								"translator": {
+									"type": "TabularTranslator",
+									"typeConversion": true,
+									"typeConversionSettings": {
+										"allowDataTruncation": true,
+										"treatBooleanAsNumber": false
+									}
+								}
+							},
+							"inputs": [
+								{
+									"referenceName": "ds_neon_query",
+									"type": "DatasetReference"
+								}
+							],
+							"outputs": [
+								{
+									"referenceName": "ds_bronze_parquet",
+									"type": "DatasetReference",
+									"parameters": {
+										"folder_path": {
+											"value": "@{item().table_name}/load_date=@{formatDateTime(utcNow(),'yyyy-MM-dd')}",
+											"type": "Expression"
+										},
+										"file_name": {
+											"value": "@{item().table_name}_@{pipeline().RunId}.parquet",
+											"type": "Expression"
+										}
+									}
+								}
+							]
+						},
+						{
+							"name": "UpdateWatermark",
+							"type": "Lookup",
+							"dependsOn": [
+								{
+									"activity": "CopyIncremental",
+									"dependencyConditions": [
+										"Succeeded"
+									]
+								}
+							],
+							"policy": {
+								"timeout": "0.12:00:00",
+								"retry": 0,
+								"retryIntervalInSeconds": 30,
+								"secureOutput": false,
+								"secureInput": false
+							},
+							"userProperties": [],
+							"typeProperties": {
+								"source": {
+									"type": "PostgreSqlV2Source",
+									"query": {
+										"value": "UPDATE etl.watermark_control\nSET last_watermark = '@{activity('GetNewWatermark').output.firstRow.new_wm}'::timestamp,\n    last_run_at    = now(),\n    rows_last_run  = @{activity('CopyIncremental').output.rowsCopied}\nWHERE table_name = '@{item().table_name}'\nRETURNING table_name",
+										"type": "Expression"
+									},
+									"queryTimeout": "02:00:00"
+								},
+								"dataset": {
+									"referenceName": "ds_neon_query",
+									"type": "DatasetReference"
+								},
+								"firstRowOnly": true
+							}
+						}
+					]
+				}
+			}
+		],
+		"annotations": [],
+		"lastPublishTime": "2026-12-01T10:27:03Z"
+	},
+	"type": "Microsoft.DataFactory/factories/pipelines"
+}

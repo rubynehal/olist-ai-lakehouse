@@ -1,0 +1,13 @@
+{
+	"name": "ds_neon_query",
+	"properties": {
+		"linkedServiceName": {
+			"referenceName": "ls_neon_postgres",
+			"type": "LinkedServiceReference"
+		},
+		"annotations": [],
+		"type": "PostgreSqlV2Table",
+		"schema": []
+	},
+	"type": "Microsoft.DataFactory/factories/datasets"
+}

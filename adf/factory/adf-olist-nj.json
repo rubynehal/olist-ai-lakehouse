@@ -1,0 +1,16 @@
+{
+	"name": "adf-olist-nj",
+	"properties": {
+		"trustModeClaimForMi": {
+			"value": "Disabled",
+			"editable": true,
+			"isExplicitlySet": false
+		}
+	},
+	"location": "centralindia",
+	"identity": {
+		"type": "SystemAssigned",
+		"principalId": "324b44e9-0751-44aa-8e2d-2daff706cdac",
+		"tenantId": "2658e389-b677-4b9b-8d63-ef4e99e5760a"
+	}
+}
