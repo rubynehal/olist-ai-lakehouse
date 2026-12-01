@@ -37,3 +37,35 @@ and advances ~100 order statuses, updating `updated_at` for incremental loads.
 3. Put the Olist CSVs in `data/raw/`
 4. `python ingestion/load_olist.py`
 5. `python ingestion/simulate_changes.py` (run any time to generate changes)
+
+## Day 2: ADF incremental load
+
+Pipeline: `pl_incremental_bronze`
+Lookup (control table) → ForEach table: Lookup new watermark → Copy changed rows to
+ADLS bronze as Parquet → Update watermark
+
+Bronze layout: `bronze/<table>/load_date=YYYY-MM-DD/<table>_<pipelineRunId>.parquet`
+
+### Results
+| Run | orders | order_items | order_payments | other 5 tables |
+|---|---|---|---|---|
+| Full load | 99,841 | 113,090 | 104,307 | full tables |
+| After simulator | 288 | 240 | 211 | 0 |
+| Rerun, no changes | 0 | 0 | 0 | 0 |
+
+Incremental run copied 739 rows instead of reloading ~553,000.
+
+### Design decisions
+- **Watermark upper bound:** the new watermark (max `updated_at`) is captured
+  *before* the copy and used as an upper bound, so rows written during a copy
+  are picked up by the next run instead of being missed.
+- **Safe reruns:** the watermark is updated only after a successful copy, so a
+  failed run can be rerun without losing or duplicating data.
+- **Idempotent:** rerunning with no source changes copies 0 rows.
+- **Security:** ADF writes to ADLS with its managed identity (no storage keys);
+  Neon connection uses SSL.
+- **Time zone:** all timestamps are UTC.
+
+### Next improvements
+- Skip the copy when the watermark hasn't moved (avoids empty files)
+- Failure alert email
