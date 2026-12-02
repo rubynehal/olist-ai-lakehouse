@@ -6,6 +6,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 ## Progress
 - Day 1: Azure resources, Neon Postgres source, Olist loaded, change simulator
 - Day 2: ADF metadata-driven incremental pipeline (watermarks) → ADLS bronze Parquet; pipeline JSON in /adf
+- Day 3: Failure test + email alerts; Unity Catalog setup; Auto Loader bronze Delta tables
 
 ## Source data (initial load)
 | Table | Rows |
@@ -70,3 +71,35 @@ Incremental run copied 739 rows instead of reloading ~553,000.
 ### Next improvements
 - Skip the copy when the watermark hasn't moved (avoids empty files)
 - Failure alert email
+
+## Day 3: Failure handling, alerts, bronze Delta tables
+
+### Failure handling
+- Forced a failure with a non-existent table in the control table: the 8 real tables
+  loaded, and only the failed table's watermark stayed unchanged.
+- Tables can be paused with `is_active = false` without editing the pipeline.
+- Azure Monitor alert emails me on any failed pipeline run (tested, fired and resolved).
+
+### Databricks + Unity Catalog (see `databricks/00_setup.sql`)
+- Access Connector (managed identity) → storage credential `cred_olist_adls`
+  → external locations `ext_landing` (bronze container) and `ext_lakehouse`.
+  No storage keys anywhere.
+- Catalog `olist` (managed location in the `lakehouse` container) with schemas
+  bronze / silver / gold.
+- File events skipped; Auto Loader uses directory listing (fine at this volume).
+
+### Auto Loader → bronze Delta (`databricks/01_bronze_autoloader.py`)
+- `trigger(availableNow=True)`: loads only new files, then stops (serverless-friendly).
+- Audit columns `_ingested_at` and `_source_file`; `load_date` from the folder partition.
+- Bronze keeps every version of a row; silver will deduplicate.
+
+| Table | First load | Rerun | After end-to-end test |
+|---|---|---|---|
+| orders | <first_load> | same | 100,703 |
+| order_items | <first_load> | same | 113,795 |
+| order_payments | <first_load> | same | 104,937 |
+| order_reviews | 99,224 | same | 99,224 |
+| customers | 99,441 | same | 99,441 |
+| products | 32,951 | same | 32,951 |
+| sellers | 3,095 | same | 3,095 |
+| category_translation | 71 | same | 71 |
