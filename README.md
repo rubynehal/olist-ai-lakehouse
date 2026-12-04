@@ -7,6 +7,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 1: Azure resources, Neon Postgres source, Olist loaded, change simulator
 - Day 2: ADF metadata-driven incremental pipeline (watermarks) → ADLS bronze Parquet; pipeline JSON in /adf
 - Day 3: Failure test + email alerts; Unity Catalog setup; Auto Loader bronze Delta tables
+- Day 4: Silver layer — cleaning, dedup, incremental MERGE, reconciliation with source
 
 ## Source data (initial load)
 | Table | Rows |
@@ -103,3 +104,30 @@ Incremental run copied 739 rows instead of reloading ~553,000.
 | products | 32,951 | same | 32,951 |
 | sellers | 3,095 | same | 3,095 |
 | category_translation | 71 | same | 71 |
+
+## Day 4: Silver layer (`databricks/02_silver_merge.py`)
+
+- Streaming read of bronze Delta (availableNow + checkpoint) → foreachBatch → clean →
+  keep latest version per key (row_number by updated_at, _ingested_at) → MERGE into
+  olist.silver.*. Older versions can never overwrite newer ones.
+- Keys: orders (order_id); order_items (order_id, order_item_id); order_payments
+  (order_id, payment_sequential); order_reviews (review_id, order_id); customers,
+  products, sellers, category_translation on their IDs.
+- Cleaning: zip prefixes restored to 5 characters with leading zeros, city/state
+  standardised, misspelt columns renamed, money as decimal(10,2), blank text → NULL,
+  rows with null keys dropped.
+
+### Results
+| Run | Bronze orders | Silver orders | Source orders |
+|---|---|---|---|
+| First silver load | 100,703 | 100,441 | 100,441 |
+| After end-to-end test | 100,993 | 100,641 | 100,641 |
+
+- End-to-end test: +290 rows in bronze (200 new orders + 90 new versions), exactly
+  +200 in silver — updates changed existing rows instead of adding duplicates.
+- Reconciliation: silver matches the source exactly for orders, order_items,
+  order_payments and order_reviews.
+- Data quality: 0 duplicate keys in every silver table.
+- Rerun with no new bronze rows: 0 changes.
+
+![Bronze vs silver for one order](docs/bronze_vs_silver.png)
