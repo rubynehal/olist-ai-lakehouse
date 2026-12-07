@@ -1,5 +1,6 @@
 import os
 import uuid
+import random
 from sqlalchemy import create_engine, text
 from dotenv import load_dotenv
 
@@ -8,7 +9,22 @@ engine = create_engine(
     f"postgresql+psycopg2://{os.environ['PG_USER']}:{os.environ['PG_PASSWORD']}"
     f"@{os.environ['PG_HOST']}:5432/{os.environ.get('PG_DB', 'olist')}?sslmode=require"
 )
-N_NEW, N_UPDATE = 200, 100
+
+N_NEW, N_UPDATE, N_REVIEWS = 200, 100, 50
+
+# (score, title, message) - realistic Portuguese reviews, positive and negative
+SAMPLE_REVIEWS = [
+    (1, "Veio quebrado", "A caixa estava amassada e o produto chegou quebrado."),
+    (2, "Atrasou", "O produto chegou com uma semana de atraso."),
+    (2, None, "Recebi um produto diferente do anunciado."),
+    (3, "Ok", "Produto bom, mas a entrega demorou mais que o previsto."),
+    (4, "Bom", "Chegou certinho, só a embalagem que era simples."),
+    (5, "Ótimo", "Chegou antes do prazo, recomendo a loja!"),
+    (1, "Não recebi", "Paguei e até agora o produto não chegou."),
+    (2, "Vendedor não responde", "Mandei várias mensagens e o vendedor nunca respondeu."),
+    (5, None, "Produto de excelente qualidade, igual à foto."),
+    (2, "Qualidade ruim", "O material é muito fino e rasgou na primeira semana."),
+]
 
 with engine.begin() as conn:
     # 1. New orders: copy random existing orders under new IDs
@@ -54,4 +70,23 @@ with engine.begin() as conn:
             WHERE order_status IN ('created', 'approved', 'shipped')
             ORDER BY random() LIMIT :n)"""), {"n": N_UPDATE})
 
-print(f"Inserted {N_NEW} new orders, updated {result.rowcount} existing orders")
+    # 3. New reviews for delivered orders that don't have one yet
+    delivered = conn.execute(text("""
+        SELECT o.order_id FROM legacy.orders o
+        LEFT JOIN legacy.order_reviews r ON r.order_id = o.order_id
+        WHERE o.order_status = 'delivered' AND r.order_id IS NULL
+        ORDER BY random() LIMIT :n"""), {"n": N_REVIEWS}).scalars().all()
+
+    for oid in delivered:
+        score, title, msg = random.choice(SAMPLE_REVIEWS)
+        conn.execute(text("""
+            INSERT INTO legacy.order_reviews
+              (review_id, order_id, review_score, review_comment_title,
+               review_comment_message, review_creation_date,
+               review_answer_timestamp, updated_at)
+            VALUES (:rid, :oid, :score, :title, :msg, now(), now(), now())"""),
+            {"rid": uuid.uuid4().hex, "oid": oid, "score": score,
+             "title": title, "msg": msg})
+
+print(f"Inserted {N_NEW} new orders, updated {result.rowcount} orders, "
+      f"added {len(delivered)} reviews")
