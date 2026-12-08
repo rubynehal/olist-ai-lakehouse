@@ -401,4 +401,4 @@ Every gold model and column has a description in `models/gold/_gold.yml`. `persi
 writes them to Unity Catalog as table and column comments, so they are visible in Catalog
 Explorer and to Genie / BI tools, not only in the dbt docs site.
 
-![dbt lineage](docs/images/dbt_lineage.png)
+![dbt lineage](docs/dbt_lineage.png)
