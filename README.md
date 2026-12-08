@@ -13,7 +13,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 6: Hand-labelled evaluation (100 reviews), prompt v2 vs v3 comparison, cost analysis by meter,
   full batched LLM enrichment of 42,737 reviews (99.98% coverage), end-to-end test
 - Day 7: dbt gold layer — star schema (4 dims, 3 facts) + SCD Type 2 customer snapshot, tested end to end
-- Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph
+- Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph. Daily data health check (8 checks) with an LLM-written alert email
 
 ## Source data (initial load)
 | Table | Rows |
@@ -402,3 +402,39 @@ writes them to Unity Catalog as table and column comments, so they are visible i
 Explorer and to Genie / BI tools, not only in the dbt docs site.
 
 ![dbt lineage](docs/dbt_lineage.png)
+
+## Day 8 (part 2): Data health monitoring with an LLM-written alert
+
+`databricks/05_data_health.py` runs after each load and checks how the data **behaves**,
+complementing dbt tests, which check rules.
+
+| # | Check | Anomaly when |
+|---|---|---|
+| 1 | Hours since silver orders last changed | > 26 h (pipeline stale) |
+| 2 | Orders added or changed in the last 24 h | 0, or > 5,000 (spike) |
+| 3 | Distinct order ids in bronze − rows in silver | ≠ 0 |
+| 4 | Rows in silver − rows in gold `fct_orders` | ≠ 0 (dbt has not run) |
+| 5 | Reviews with text but no LLM enrichment | > 100 |
+| 6 | Share of negative reviews in the last 24 h | > baseline + 15 pts (min 30 reviews) |
+| 7 | Share of late-delivery complaints in the last 24 h | > baseline + 10 pts (min 30 reviews) |
+| 8 | Orders where payments ≠ items + freight | > 500 (normal ≈ 254) |
+
+Every result is appended to `olist.ops.data_health_log`, so trends are queryable. When at least
+one check fails, **one** `ai_query` call to Llama 3.3 70B turns the results into a short
+plain-English summary (what failed, likely cause, first thing to check), stored in
+`olist.ops.data_health_summary`. A Databricks SQL Alert (`databricks/alerts/ops_health_latest.sql`)
+emails it when `n_anomalies > 0`: once, then silent until the status returns to OK.
+
+**Design choices**
+- **SQL rules decide, the LLM only explains**, so alerting is deterministic and testable.
+- **No anomalies → no LLM call**, so healthy days cost nothing extra.
+- The prompt passes every number to the model and forbids inventing new ones.
+- The baseline for checks 6–7 uses only data **before** the recent window, so a bad batch
+  cannot hide inside its own baseline.
+
+**Results**
+- First run: all 8 checks OK (7.4 h since last load, 290 orders changed, layers in sync,
+  10 unenriched reviews, 254 payment mismatches).
+- Alert path tested with a forced anomaly: the LLM summary correctly reported 1 of 9 checks
+  failed and named the test flag as the cause; the alert triggered and the email arrived;
+  after resetting, the alert returned to OK.
