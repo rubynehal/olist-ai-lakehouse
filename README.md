@@ -12,6 +12,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
   quarantine, cache and run log; simulator now adds reviews
 - Day 6: Hand-labelled evaluation (100 reviews), prompt v2 vs v3 comparison, cost analysis by meter,
   full batched LLM enrichment of 42,737 reviews (99.98% coverage), end-to-end test
+- Day 7: dbt gold layer — star schema (4 dims, 3 facts) + SCD Type 2 customer snapshot, tested end to end
 
 ## Source data (initial load)
 | Table | Rows |
@@ -301,3 +302,53 @@ product problems, so logistics is the biggest lever for customer satisfaction.
 3. **Stop prompt-tuning when evidence says it isn't helping**, to avoid overfitting
    to the evaluation set.
 4. **Batch + cache + quarantine** made a 40,000-call job safe to run, stop and resume.
+
+## Day 7: Gold layer with dbt (`dbt/`)
+
+dbt Core 1.12 + dbt-databricks 1.13 builds a star schema in `olist.gold` from silver, on a
+serverless SQL warehouse. The connection profile lives in `~/.dbt/profiles.yml` (outside the
+repo); the token is a least-privilege, SQL-scoped personal access token read from an
+environment variable, never committed.
+
+### Models
+| Model | Grain | Notes |
+|---|---|---|
+| dim_customer | one row per customer **version** | SCD Type 2 from a dbt snapshot (timestamp strategy on `updated_at`); surrogate key `customer_sk`; first version valid from 1900-01-01 so historical orders match |
+| dim_product | one row per product | English category names via the translation table |
+| dim_seller | one row per seller | |
+| dim_date | one row per day, 2016–2027 | `date_key` = yyyyMMdd |
+| fct_orders | one row per order | items and payments **pre-aggregated** before joining (avoids fan-out double counting); **point-in-time join** to the customer version valid at purchase; `delivery_days`, `is_late` |
+| fct_order_items | one row per order item | revenue by product / category / seller |
+| fct_reviews | one row per review | star rating + LLM translation, sentiment, complaint topic |
+
+### Checks
+| Model | Rows | vs silver |
+|---|---|---|
+| dim_customer | 99,441 → 99,444 after SCD2 test | ✅ |
+| dim_product / dim_seller | 32,951 / 3,095 | ✅ |
+| dim_date | 4,383 | 12 years |
+| fct_orders | 101,041 | ✅ no fan-out |
+| fct_order_items | 114,474 | ✅ |
+| fct_reviews | 99,324 | ✅ |
+- Orders without a customer version: **0**.
+
+### SCD Type 2 test
+Moved 3 customers to Campinas/SP in the source (Neon) → ADF copied exactly 3 rows →
+bronze kept both versions (99,444) → silver overwrote them (Type 1, 99,441) →
+`dbt snapshot` closed the old versions and opened new ones at the same timestamp.
+
+| Customer | Version 1 (valid until change) | Version 2 (current) | Their 2017 order reports |
+|---|---|---|---|
+| 00012a2c… | Osasco, SP | Campinas, SP | Osasco, SP |
+| 000161a0… | Itapecerica, **MG** | Campinas, **SP** | Itapecerica, **MG** |
+| 0001fd61… | Nova Venecia, **ES** | Campinas, **SP** | Nova Venecia, **ES** |
+
+Historical orders keep the address valid at the time, so "2017 revenue by state" stays
+correct, and the order count is unchanged (101,041, no duplicates).
+
+### First insight from gold
+- Orders grew ~9x (800 in Jan 2017 → 6–7.5k/month in 2018); Black Friday (Nov 2017) peaked at 7,544.
+- Late-delivery rate spiked after volume peaks: 13.8% (Nov 2017), 15.6% (Feb 2018),
+  20.7% (Mar 2018), vs ~3–5% in normal months.
+- Matches the LLM finding that late delivery is the #1 complaint (9.8% of written reviews).
+- Sep–Oct 2018 are incomplete (the dataset ends) and excluded from trends.

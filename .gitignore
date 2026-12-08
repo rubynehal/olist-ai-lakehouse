@@ -225,3 +225,6 @@ __marimo__/
 .venv/
 data/
 *.csv
+dbt/target/
+dbt/logs/
+dbt/dbt_packages/
