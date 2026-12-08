@@ -13,6 +13,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 6: Hand-labelled evaluation (100 reviews), prompt v2 vs v3 comparison, cost analysis by meter,
   full batched LLM enrichment of 42,737 reviews (99.98% coverage), end-to-end test
 - Day 7: dbt gold layer — star schema (4 dims, 3 facts) + SCD Type 2 customer snapshot, tested end to end
+- Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph
 
 ## Source data (initial load)
 | Table | Rows |
@@ -352,3 +353,52 @@ correct, and the order count is unchanged (101,041, no duplicates).
   20.7% (Mar 2018), vs ~3–5% in normal months.
 - Matches the LLM finding that late delivery is the #1 complaint (9.8% of written reviews).
 - Sep–Oct 2018 are incomplete (the dataset ends) and excluded from trends.
+
+## Day 8: Data quality and documentation
+
+`dbt build` runs snapshot → models → tests in dependency order. Tests run right after the
+model they check and before its children, so if a test fails on a dimension, the facts that
+depend on it are skipped and bad data never reaches dashboards. For example, `fct_orders` is
+built only after both SCD2 tests on `dim_customer` pass.
+
+### Tests (39)
+| Type | What it guards | Examples |
+|---|---|---|
+| unique / not_null | Primary keys | `fct_orders.order_id`, `dim_customer.customer_sk` |
+| unique_combination_of_columns | Two-column keys | `(order_id, order_item_id)`, `(review_id, order_id)` |
+| relationships | No orphans in the star schema | items → products, sellers, orders; orders → customer version; date keys → `dim_date` |
+| accepted_values | Allowed categories | order status, LLM sentiment and complaint topic |
+| accepted_range | Impossible numbers | price ≥ 0, review score 1–5, delivery days ≥ 0 (warn) |
+| Custom: SCD2 | One current version per customer; no overlapping versions | `assert_one_current_version_per_customer`, `assert_no_overlapping_customer_versions` |
+| Custom: payments vs items | Paid = items + freight (±1 BRL) | warns; errors above 1,000 orders |
+| Custom: LLM coverage SLA | ≥ 99% of reviews with text are enriched | `assert_llm_enrichment_coverage` |
+| Source freshness | Silver refreshed within 24 h (warn) / 72 h (error) | `dbt source freshness` |
+
+**Latest run:** `PASS=46, WARN=1, ERROR=0, SKIP=0`. The full build (1 snapshot + 7 models + 39 tests)
+runs in about 1 minute on a 2X-Small serverless SQL warehouse.
+
+To prove the tests actually catch bad data, I removed `late_delivery` from the allowed complaint
+topics. The test failed, reporting 1 invalid value (`late_delivery`, covering 4205 reviews),
+then passed again once the value was restored. dbt's `accepted_values` returns one row per
+distinct invalid value, not per record.
+
+### What the tests found
+`assert_payments_match_order_total` flagged **254 orders (0.25% of 101,041)** where the amount
+paid differs from items + freight by more than 1 BRL:
+- **237 paid more** (average difference +11.57 BRL across all 254). **234 of them (98.7%) used
+  installments**, so the extra amount is installment interest on card payments.
+- **17 paid less**, consistent with vouchers or discounts.
+
+This is real business behaviour, not a pipeline bug, so the test **warns** rather than fails.
+It still **errors above 1,000 orders**, which would catch a broken join or duplicated payments.
+Failing rows are stored in `olist.gold_dbt_test__audit` for review.
+
+A naive `unique` test on `review_id` would have failed: in Olist a few review ids cover several
+orders, so reviews are tested on the pair `(review_id, order_id)`, the same key silver uses.
+
+### Documentation
+Every gold model and column has a description in `models/gold/_gold.yml`. `persist_docs`
+writes them to Unity Catalog as table and column comments, so they are visible in Catalog
+Explorer and to Genie / BI tools, not only in the dbt docs site.
+
+![dbt lineage](docs/images/dbt_lineage.png)

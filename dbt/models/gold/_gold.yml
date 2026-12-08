@@ -1,0 +1,280 @@
+version: 2
+
+models:
+  # ---------------- DIMENSIONS ----------------
+  - name: dim_customer
+    description: >
+      Customer dimension, SCD Type 2. One row per customer VERSION, built from
+      customers_snapshot. Filter is_current = true for the latest address, or join
+      on valid_from / valid_to to get the address that was valid at a point in time.
+    columns:
+      - name: customer_sk
+        description: Surrogate key for one customer version (dbt_scd_id from the snapshot).
+        data_tests: [unique, not_null]
+      - name: customer_id
+        description: Olist customer id (business key). Repeats once per version.
+        data_tests: [not_null]
+      - name: customer_unique_id
+        description: Id of the person. One person can have several customer_ids.
+      - name: customer_zip_code_prefix
+        description: First 5 digits of the zip code, zero-padded.
+      - name: customer_city
+        description: City name, title case.
+      - name: customer_state
+        description: Two-letter Brazilian state code.
+      - name: version_no
+        description: 1 for a customer's first version, 2 for the next, and so on.
+      - name: valid_from
+        description: Start of validity. 1900-01-01 for version 1 so historical orders always find a match.
+        data_tests: [not_null]
+      - name: valid_to
+        description: End of validity (exclusive). 9999-12-31 for the current version.
+        data_tests: [not_null]
+      - name: is_current
+        description: True for the latest version of each customer.
+        data_tests: [not_null]
+
+  - name: dim_product
+    description: One row per product, with the category name translated to English.
+    columns:
+      - name: product_id
+        description: Olist product id (primary key).
+        data_tests: [unique, not_null]
+      - name: product_category_name
+        description: Original category name in Portuguese.
+      - name: category_en
+        description: Category name in English; falls back to the Portuguese name if no translation exists.
+      - name: product_name_length
+        description: Number of characters in the product name on the listing.
+      - name: product_description_length
+        description: Number of characters in the product description on the listing.
+      - name: product_photos_qty
+        description: Number of photos on the listing.
+      - name: product_weight_g
+        description: Weight in grams.
+      - name: product_length_cm
+        description: Package length in cm.
+      - name: product_height_cm
+        description: Package height in cm.
+      - name: product_width_cm
+        description: Package width in cm.
+
+  - name: dim_seller
+    description: One row per seller.
+    columns:
+      - name: seller_id
+        description: Olist seller id (primary key).
+        data_tests: [unique, not_null]
+      - name: seller_zip_code_prefix
+        description: First 5 digits of the seller's zip code, zero-padded.
+      - name: seller_city
+        description: Seller city, title case.
+      - name: seller_state
+        description: Two-letter Brazilian state code of the seller.
+
+  - name: dim_date
+    description: Calendar table, one row per day from 2016-01-01 to 2027-12-31.
+    columns:
+      - name: date_key
+        description: Integer key in yyyyMMdd format.
+        data_tests: [unique, not_null]
+      - name: date_day
+        description: The calendar date.
+      - name: year
+        description: Calendar year.
+      - name: quarter
+        description: Quarter of the year, 1 to 4.
+      - name: month
+        description: Month number, 1 to 12.
+      - name: month_name
+        description: Month name, e.g. January.
+      - name: year_month
+        description: Year and month as yyyy-MM, for monthly trends.
+      - name: day_of_week
+        description: Day number within the week.
+      - name: day_name
+        description: Day name, e.g. Monday.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+
+  # ---------------- FACTS ----------------
+  - name: fct_orders
+    description: >
+      One row per order. Items and payments are aggregated per order BEFORE joining,
+      so totals are never double counted. customer_sk points to the customer version
+      that was valid at purchase time (point-in-time join).
+    columns:
+      - name: order_id
+        description: Olist order id (primary key).
+        data_tests: [unique, not_null]
+      - name: customer_sk
+        description: Customer version valid at purchase time. Joins to dim_customer.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_sk
+      - name: customer_id
+        description: Olist customer id (business key). Use customer_sk to join to the right version.
+      - name: order_date_key
+        description: Purchase date as yyyyMMdd. Joins to dim_date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_status
+        description: Order lifecycle status.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [created, approved, invoiced, processing, shipped, delivered, canceled, unavailable]
+      - name: order_purchase_timestamp
+        description: When the customer placed the order.
+      - name: order_approved_at
+        description: When the payment was approved.
+      - name: order_delivered_customer_date
+        description: When the order reached the customer. Null if not delivered.
+      - name: order_estimated_delivery_date
+        description: Delivery date promised to the customer at purchase.
+      - name: item_count
+        description: Number of items in the order.
+      - name: items_value
+        description: Sum of item prices in BRL, excluding freight.
+      - name: freight_value
+        description: Total freight for the order, in BRL.
+      - name: payment_value
+        description: Total amount paid across all payment methods, in BRL.
+      - name: payment_count
+        description: Number of payment records (e.g. card + voucher = 2).
+      - name: max_installments
+        description: Highest number of installments used by any payment on the order.
+      - name: delivery_days
+        description: Days from purchase to delivery to the customer. Null if not delivered yet.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+              config:
+                severity: warn
+      - name: is_late
+        description: True when the order was delivered after the estimated delivery date.
+
+  - name: fct_order_items
+    description: One row per item in an order. Use for revenue by product, category or seller.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [order_id, order_item_id]
+    columns:
+      - name: order_id
+        description: Order the item belongs to.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: order_item_id
+        description: Item number within the order (1, 2, 3...).
+      - name: product_id
+        description: Product sold. Joins to dim_product.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_id
+      - name: seller_id
+        description: Seller who sold the item. Joins to dim_seller.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_seller')
+                field: seller_id
+      - name: order_date_key
+        description: Purchase date of the order as yyyyMMdd. Joins to dim_date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_status
+        description: Status of the parent order, copied here for easy filtering.
+      - name: price
+        description: Item price in BRL, excluding freight.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+      - name: freight_value
+        description: Freight charged for this item, in BRL.
+      - name: item_total
+        description: price + freight_value for this item, in BRL.
+
+  - name: fct_reviews
+    description: >
+      One row per review, with the star rating plus the LLM enrichment (English
+      translation, sentiment, complaint topic) for reviews that have text.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [review_id, order_id]
+    columns:
+      - name: review_id
+        description: Olist review id. NOT unique on its own (a few review ids cover several orders).
+        data_tests: [not_null]
+      - name: order_id
+        description: Order being reviewed.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('fct_orders')
+                field: order_id
+      - name: customer_id
+        description: Customer who wrote the review.
+      - name: review_date_key
+        description: Date the review was created, as yyyyMMdd. Joins to dim_date.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: review_score
+        description: Star rating, 1 to 5.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 5
+      - name: review_comment_title
+        description: Original review title in Portuguese. Often empty.
+      - name: review_comment_message
+        description: Original review text in Portuguese. Often empty.
+      - name: has_text
+        description: True when the review has a title or message.
+      - name: review_en
+        description: English translation of title + message, produced by Llama 3.3 70B.
+      - name: sentiment
+        description: LLM sentiment label.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [positive, neutral, negative]
+          - not_null:
+              config:
+                where: "is_enriched"
+      - name: sentiment_score
+        description: LLM sentiment score.
+      - name: complaint_topic
+        description: Main complaint, from a fixed list of 9 topics. 'none' means no complaint.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [late_delivery, damaged_item, wrong_item, missing_item, product_quality,
+                         seller_communication, refund_or_return, other, none]
+      - name: prompt_version
+        description: Version of the LLM prompt that produced the enrichment (v2 or v3).
+      - name: is_enriched
+        description: True when the LLM enrichment exists for this review.

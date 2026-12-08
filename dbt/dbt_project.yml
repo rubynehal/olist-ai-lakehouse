@@ -13,3 +13,6 @@ clean-targets: ["target", "dbt_packages"]
 models:
   olist:
     +materialized: table
+    +persist_docs:
+      relation: true
+      columns: true
