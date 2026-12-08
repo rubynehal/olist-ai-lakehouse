@@ -10,6 +10,8 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 4: Silver layer — cleaning, dedup, incremental MERGE, reconciliation with source
 - Day 5: LLM review enrichment (500-review sample) — structured output, validation,
   quarantine, cache and run log; simulator now adds reviews
+- Day 6: Hand-labelled evaluation (100 reviews), prompt v2 vs v3 comparison, cost analysis by meter,
+  full batched LLM enrichment of 42,737 reviews (99.98% coverage), end-to-end test
 
 ## Source data (initial load)
 | Table | Rows |
@@ -193,3 +195,109 @@ seller_communication, refund_or_return, other, none).
 orders without a review.
 - End-to-end review flow: simulator added 50 reviews → ADF copied 50 → bronze and
   silver order_reviews both 99,274, matching the source.
+
+## Day 6: Evaluation, cost analysis and full enrichment
+
+### 1. Evaluation against 100 hand-labelled reviews
+- Labelled 100 reviews **blind** (without seeing model output), following written rules
+  for edge cases. Machine translation was used only to read the Portuguese; every label
+  was my own judgement. Labels: `docs/review_labels.csv`.
+- Compared model output with my labels on three metrics:
+
+| Prompt | Change | Sentiment | Topic | Complaint detection | Input tokens / review |
+|---|---|---|---|---|---|
+| v2 | all four fields required + one complete example | 79% | 62%* | 79% | ~202 |
+| v3 | "any problem → its topic", "none only if no problem", polite-but-failed = negative | 79% | 60% | 79% | ~244 |
+
+\*First pass showed 40% topic accuracy. Error analysis found 22 of my own labels used
+`other` / `product_quality` for reviews with **no complaint**, against the written rule
+("topic = main complaint, else none"). I corrected those against the rule, without viewing
+model output, which gave 62%.
+
+- **v3's targeted rule did not reduce** the "complaint vs none" disagreements. On review,
+  most of these are borderline (mild remarks such as "haven't installed it yet").
+  I stopped iterating to avoid overfitting the prompt to a 100-review evaluation set.
+- **Chose v2:** equal accuracy at ~17% fewer input tokens (~1.7M tokens saved on the full run).
+- A `prompt_version` column records which prompt produced each row (v2: 42,637, v3: 100).
+
+### 2. Cost analysis before scaling
+- Test batch of 2,000 reviews: 1,998 ok, 2 failed (0.1%), 2.1 minutes.
+- Azure Cost analysis by **meter** for Dec 7–8 (Databricks):
+
+| Meter | Cost | What it is |
+|---|---|---|
+| Interactive Serverless Compute | ₹1,314 | notebook sessions left connected while working |
+| Serverless SQL | ₹303 | SQL warehouse (SQL Editor, table upload/previews) |
+| **Serverless Realtime Inferencing** | **₹99** | **the LLM calls themselves (~2,600 reviews)** |
+| Automated Serverless Compute | ₹19 | job-style compute |
+
+- **Finding:** the LLM was only ~6% of the cost (~₹0.04 per review). Most spend was
+  idle/interactive compute. Fixes: detach notebooks when idle, run ad-hoc SQL in
+  notebooks instead of the warehouse, and run long jobs as scheduled Jobs (cheaper
+  automated compute).
+- Free credit ~₹17,000 (expires Dec 30); the full run was estimated at ~₹1,700–1,850,
+  leaving a large reserve for the rest of the pipeline. Budget alert added.
+
+### 3. Full batched run
+- Batches of 2,000 reviews. Each batch is called, validated, merged and logged before
+  the next starts, so a crash loses at most one batch, and a rerun resumes from the cache.
+- Reviews that fail are skipped for the rest of that job (no endless retries) and retried
+  on the next run.
+
+| Reviews with text | Enriched | Not enriched | Coverage | Batches | Duration | Failure rate | Est. input tokens |
+|---|---|---|---|---|---|---|---|
+| 42,747 | **42,737** | 10 | **99.98%** | 21 + 1 retry | **21.4 min** | **0.025%** | 8.1M |
+
+- Batch time fell from 2.1 to ~0.8 minutes as the model endpoint scaled.
+- The 10 reviews that are not enriched failed in both the main run and the retry
+  (consistent failures, e.g. very short or symbol-only text). Kept in quarantine.
+- **Sentiment vs customer star rating across 39,089 reviews: 91%** (500-sample: 90%),
+  so quality held at full scale.
+- Real LLM cost of the full run: ₹X per 1,000 reviews (Azure Cost analysis, Dec 8).
+
+### 4. Findings: what customers complain about (42,737 reviews with text)
+
+| Complaint topic | Reviews | % |
+|---|---|---|
+| none | 26,445 | 61.9% |
+| late_delivery | 4,195 | 9.8% |
+| missing_item | 3,816 | 8.9% |
+| product_quality | 3,268 | 7.6% |
+| wrong_item | 2,432 | 5.7% |
+| damaged_item | 1,023 | 2.4% |
+| other | 635 | 1.5% |
+| seller_communication | 547 | 1.3% |
+| refund_or_return | 376 | 0.9% |
+
+| Group | Share |
+|---|---|
+| No complaint | 61.9% |
+| Delivery problems (late + missing) | **18.7%** |
+| Product problems (quality + wrong + damaged) | 15.7% |
+| Service problems (seller communication + refund/return) | 2.2% |
+
+**Insight:** 38% of written reviews contain a complaint. Delivery problems outweigh
+product problems, so logistics is the biggest lever for customer satisfaction.
+
+### 5. End-to-end test
+- Simulator added 50 Portuguese reviews → ADF → bronze and silver `order_reviews` 99,324
+  → the enrichment loop sent **only the 50 new reviews** (plus the 10 known-failing
+  retries) → all 50 enriched correctly, for example:
+
+| Review | Sentiment | Topic |
+|---|---|---|
+| Mandei várias mensagens e o vendedor nunca respondeu. | negative | seller_communication |
+| A caixa estava amassada e o produto chegou quebrado. | negative | damaged_item |
+| O material é muito fino e rasgou na primeira semana. | negative | product_quality |
+| Chegou antes do prazo, recomendo a loja! | positive | none |
+
+- The full chain (Neon → ADF → bronze → silver → LLM) is incremental end to end:
+  every step processes only new data.
+
+### Lessons learned
+1. **Measure the cost by meter before optimising:** the model was not the main cost.
+2. **Evaluate against human labels, and check the labels too:** the first 40% topic
+   score was mostly a labelling-rule problem.
+3. **Stop prompt-tuning when evidence says it isn't helping**, to avoid overfitting
+   to the evaluation set.
+4. **Batch + cache + quarantine** made a 40,000-call job safe to run, stop and resume.
