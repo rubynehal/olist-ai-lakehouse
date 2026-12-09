@@ -1,0 +1,46 @@
+name: dbt CI
+
+on:
+  pull_request:
+    paths: ["dbt/**", ".github/workflows/dbt-ci.yml"]
+  push:
+    branches: [main]
+    paths: ["dbt/**", ".github/workflows/dbt-ci.yml"]
+  workflow_dispatch: {}
+
+concurrency:
+  group: dbt-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dbt-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: dbt
+    env:
+      DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
+      DATABRICKS_HTTP_PATH: ${{ secrets.DATABRICKS_HTTP_PATH }}
+      DATABRICKS_TOKEN: ${{ secrets.DATABRICKS_TOKEN }}
+      DBT_PROFILES_DIR: ${{ github.workspace }}/dbt/ci_profiles
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dbt
+        run: pip install dbt-core==1.12.7 dbt-databricks==1.13.1
+
+      - name: Install dbt packages
+        run: dbt deps
+
+      - name: Check connection
+        run: dbt debug
+
+      - name: Build and test models in the ci schema
+        run: dbt build --exclude "resource_type:snapshot"
