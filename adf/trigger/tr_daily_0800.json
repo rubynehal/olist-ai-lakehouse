@@ -1,0 +1,24 @@
+{
+	"name": "tr_daily_0800",
+	"properties": {
+		"annotations": [],
+		"runtimeState": "Stopped",
+		"pipelines": [
+			{
+				"pipelineReference": {
+					"referenceName": "pl_incremental_bronze",
+					"type": "PipelineReference"
+				}
+			}
+		],
+		"type": "ScheduleTrigger",
+		"typeProperties": {
+			"recurrence": {
+				"frequency": "Day",
+				"interval": 1,
+				"startTime": "2026-12-09T08:00:00",
+				"timeZone": "India Standard Time"
+			}
+		}
+	}
+}
