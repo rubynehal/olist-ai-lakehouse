@@ -181,6 +181,43 @@
 						}
 					]
 				}
+			},
+			{
+				"name": "TriggerDatabricksJob",
+				"type": "WebActivity",
+				"dependsOn": [
+					{
+						"activity": "ForEach1",
+						"dependencyConditions": [
+							"Succeeded"
+						]
+					}
+				],
+				"policy": {
+					"timeout": "0.00:10:00",
+					"retry": 1,
+					"retryIntervalInSeconds": 30,
+					"secureOutput": false,
+					"secureInput": false
+				},
+				"userProperties": [],
+				"typeProperties": {
+					"method": "POST",
+					"headers": {
+						"Content-Type": "application/json"
+					},
+					"url": {
+						"value": "https://adb-7405608375941795.15.azuredatabricks.net/api/2.2/jobs/run-now",
+						"type": "Expression"
+					},
+					"body": {
+						"job_id": 1004101032911419
+					},
+					"authentication": {
+						"type": "MSI",
+						"resource": "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"
+					}
+				}
 			}
 		],
 		"annotations": [],
