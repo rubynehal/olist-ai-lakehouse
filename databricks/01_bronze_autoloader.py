@@ -33,36 +33,3 @@ def load_bronze(table):
 for t in tables:
     rows = load_bronze(t)
     print(f"{t:22s} {rows:>10,} rows in olist.bronze.{t}")
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC SELECT order_id, order_status, updated_at, load_date, _ingested_at, _source_file
-# MAGIC FROM olist.bronze.orders
-# MAGIC ORDER BY updated_at DESC
-# MAGIC LIMIT 10;
-
-# COMMAND ----------
-
-# MAGIC %sql
-# MAGIC SELECT order_id, count(*) AS versions
-# MAGIC FROM olist.bronze.orders
-# MAGIC GROUP BY order_id
-# MAGIC HAVING count(*) > 1
-# MAGIC ORDER BY versions DESC
-# MAGIC LIMIT 10;
-
-# COMMAND ----------
-
-for t in tables:
-    rows = load_bronze(t)
-    print(f"{t:22s} {rows:>10,} rows in olist.bronze.{t}")
-
-# COMMAND ----------
-
-for t in tables:
-    rows = load_bronze(t)
-    print(f"{t:22s} {rows:>10,} rows in olist.bronze.{t}")
-
-# COMMAND ----------
-
