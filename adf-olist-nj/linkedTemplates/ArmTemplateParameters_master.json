@@ -1,0 +1,30 @@
+{
+	"$schema": "https://schema.management.azure.com/schemas/2015-01-01/deploymentParameters.json#",
+	"contentVersion": "1.0.0.0",
+	"parameters": {
+		"factoryName": {
+			"value": "adf-olist-nj"
+		},
+		"ls_neon_postgres_password": {
+			"value": ""
+		},
+		"ls_adls_bronze_properties_typeProperties_url": {
+			"value": "https://stolistlakenj28244.dfs.core.windows.net/"
+		},
+		"ls_neon_postgres_properties_typeProperties_server": {
+			"value": "ep-calm-block-bir554k0-pooler.c-5.ap-southeast-1.aws.neon.tech"
+		},
+		"ls_neon_postgres_properties_typeProperties_database": {
+			"value": "olist"
+		},
+		"ls_neon_postgres_properties_typeProperties_username": {
+			"value": "neondb_owner"
+		},
+		"containerUri": {
+			"value": ""
+		},
+		"containerSasToken": {
+			"value": ""
+		}
+	}
+}
