@@ -14,6 +14,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
   full batched LLM enrichment of 42,737 reviews (99.98% coverage), end-to-end test
 - Day 7: dbt gold layer — star schema (4 dims, 3 facts) + SCD Type 2 customer snapshot, tested end to end
 - Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph. Daily data health check (8 checks) with an LLM-written alert email
+- Day 9: orchestration (ADF → Databricks Job via managed identity), end-to-end test, dbt CI with GitHub Actions
 
 ## Source data (initial load)
 | Table | Rows |
@@ -438,3 +439,70 @@ emails it when `n_anomalies > 0`: once, then silent until the status returns to 
 - Alert path tested with a forced anomaly: the LLM summary correctly reported 1 of 9 checks
   failed and named the test flag as the cause; the alert triggered and the email arrived;
   after resetting, the alert returned to OK.
+  ## Day 9: Orchestration and CI
+
+### One pipeline, one trigger
+ADF `pl_incremental_bronze` copies changed rows from Postgres to the landing zone. On success,
+a Web activity calls the Databricks Jobs API (`jobs/run-now`), authenticated with **ADF's
+managed identity**. No token is stored anywhere. The identity is a Databricks service principal
+(`adf-olist`) with only workspace access and **Can Manage Run** on this one job: no SQL access,
+no admin, no data access. The job itself runs as its owner.
+
+Databricks Job `olist_daily` (serverless, definition in `databricks/jobs/olist_daily.yml`):
+
+| Task | Does | Depends on |
+|---|---|---|
+| bronze | Auto Loader: landing → bronze | – |
+| silver | Streaming MERGE bronze → silver (dedup, SCD1) | bronze |
+| enrich_reviews | LLM enrichment of new reviews (1 retry; fails if < 50% succeed) | silver |
+| dbt_build | `dbt deps` + `dbt build` from GitHub `main`, pinned versions, on wh-olist | enrich_reviews |
+| data_health | 8 behavioural checks + LLM summary | dbt_build |
+| alert | SQL alert: one email if any check failed, silent until it recovers | data_health |
+
+Job settings: failure email, 60-minute timeout, max 1 concurrent run. Streaming tasks call
+`awaitTermination()`, so a task only succeeds once its data is fully written, and stream errors
+fail the task instead of being hidden. Production notebooks contain only production logic;
+experiments live in `_dev` copies. The ADF daily schedule (08:00 IST) exists but is stopped,
+because the source only changes when the simulator runs. ADF is Git-integrated: authoring
+changes are committed to `main`, and publishing writes ARM templates to `adf_publish`.
+
+### End-to-end test
+Simulator (200 new orders, 100 updates, 50 reviews) → **one ADF click** → whole job in **6 min 2 s**:
+
+| | Before | After |
+|---|---|---|
+| silver orders | 101,041 | **101,241** (+200) |
+| gold `fct_orders` | 101,041 | **101,241** (= silver) |
+| enriched reviews | 42,790 | **42,840** (+50) |
+| dbt | | `PASS=46 WARN=1 ERROR=0` |
+
+Bronze grew by more than 200 because it keeps every version of updated orders, while silver
+merges them into the current row.
+
+**The monitoring caught a real shift on its first automated run:** 64.2% of the 53 new reviews
+were negative vs a 31.4% baseline (the simulator's sample reviews are mostly complaints).
+The health check flagged it, the LLM summarised it, and the alert emailed me:
+"1 out of 8 checks failed. Negative review share anomaly means customers are unhappy … First
+check the recent reviews to understand the cause." Late-delivery complaints rose too
+(17% vs 9.8%) but stayed under their threshold. The payments test went from 254 to 255
+mismatches, because the simulator clones existing orders, including installment orders.
+
+### CI: dbt on every change
+`.github/workflows/dbt-ci.yml` runs on every pull request and every push to `main` that
+touches `dbt/`: `dbt deps` → `dbt debug` → `dbt build` into a separate **`ci` schema**, so CI
+never writes to the gold tables the job and dashboards use. The snapshot is excluded for the
+same reason (its target schema is production). Credentials come from GitHub encrypted
+secrets, and dbt versions are pinned to match local development and the Databricks job.
+Latest run on `main`: `PASS=45 WARN=1 ERROR=0`.
+
+Proof: a pull request that removed an allowed complaint topic turned CI red
+(`ERROR=1` on the accepted-values test) and was closed without merging.
+
+![CI blocking a bad change](docs/images/ci_failed_pr.png)
+
+### What I would improve next
+- Use a service principal with OAuth instead of a personal access token for CI.
+- Deploy the job with Databricks Asset Bundles instead of the UI.
+- Have ADF poll the job status, so the ADF run reflects the whole pipeline's result.
+- Cap retries for reviews that always fail (7 are currently retried once per run).
+- Ask the LLM summary to quote each anomaly's value and baseline.

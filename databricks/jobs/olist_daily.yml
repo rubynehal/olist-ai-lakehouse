@@ -1,0 +1,74 @@
+resources:
+  jobs:
+    olist_daily:
+      name: olist_daily
+      email_notifications:
+        on_failure:
+          - your-email@gmail.com
+      timeout_seconds: 3600
+      tasks:
+        - task_key: bronze
+          notebook_task:
+            notebook_path: /Workspace/Users/your-email@gmail.com/01_bronze_autoloader
+            source: WORKSPACE
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: /Workspace/Users/your-email@gmail.com/02_silver_merge
+            source: WORKSPACE
+        - task_key: enrich_reviews
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: /Workspace/Users/your-email@gmail.com/03_reviews_enrichment
+            source: WORKSPACE
+          max_retries: 1
+          min_retry_interval_millis: 300000
+          disable_auto_optimization: false
+        - task_key: dbt_build
+          depends_on:
+            - task_key: enrich_reviews
+          dbt_task:
+            project_directory: dbt
+            commands:
+              - dbt deps
+              - dbt build
+            schema: gold
+            warehouse_id: 211cd03dd2c21b1f
+            catalog: olist
+            source: GIT
+          environment_key: dbt_build_environment
+        - task_key: data_health
+          depends_on:
+            - task_key: dbt_build
+          notebook_task:
+            notebook_path: /Workspace/Users/your-email@gmail.com/05_data_health
+            source: WORKSPACE
+        - task_key: Alert
+          depends_on:
+            - task_key: data_health
+          alert_task:
+            alert_id: "707187557196867"
+            warehouse_id: 211cd03dd2c21b1f
+            subscribers:
+              - user_name: your-email@gmail.com
+      git_source:
+        git_url: https://github.com/rubynehal/olist-ai-lakehouse
+        git_provider: gitHub
+        git_branch: main
+      queue:
+        enabled: true
+      environments:
+        - environment_key: dbt-default
+          spec:
+            dependencies:
+              - dbt-databricks>=1.0.0,<2.0.0
+            environment_version: "6"
+        - environment_key: dbt_build_environment
+          spec:
+            dependencies:
+              - dbt-core==1.12.7
+              - dbt-databricks==1.13.1
+            environment_version: "6"
+      performance_target: PERFORMANCE_OPTIMIZED
