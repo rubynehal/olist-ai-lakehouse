@@ -15,6 +15,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 7: dbt gold layer — star schema (4 dims, 3 facts) + SCD Type 2 customer snapshot, tested end to end
 - Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph. Daily data health check (8 checks) with an LLM-written alert email
 - Day 9: orchestration (ADF → Databricks Job via managed identity), end-to-end test, dbt CI with GitHub Actions
+- Day 10: Genie text-to-SQL on gold, evaluated with 10 benchmark questions (7/10 → 10/10)
 
 ## Source data (initial load)
 | Table | Rows |
@@ -498,7 +499,7 @@ Latest run on `main`: `PASS=45 WARN=1 ERROR=0`.
 Proof: a pull request that removed an allowed complaint topic turned CI red
 (`ERROR=1` on the accepted-values test) and was closed without merging.
 
-![CI blocking a bad change](docs/images/ci_failed_pr.png)
+![CI blocking a bad change](docs/ci_failed_pr.png)
 
 ### What I would improve next
 - Use a service principal with OAuth instead of a personal access token for CI.
@@ -506,3 +507,48 @@ Proof: a pull request that removed an allowed complaint topic turned CI red
 - Have ADF poll the job status, so the ADF run reflects the whole pipeline's result.
 - Cap retries for reviews that always fail (7 are currently retried once per run).
 - Ask the LLM summary to quote each anomaly's value and baseline.
+
+## Day 10: Natural-language analytics with Genie
+
+A Databricks Genie space, **Olist Sales & Reviews Analyst**, lets business users ask questions
+in plain English. Genie writes SQL against the 7 gold tables and runs it on `wh-olist`.
+
+### What Genie is given (`genie/instructions.md`)
+- Only the 7 documented gold tables. Table and column comments come from dbt (`persist_docs`, day 8).
+- Business definitions: revenue = item price excl. freight, excluding canceled/unavailable orders;
+  order counts include all statuses; late rate = share of delivered orders; `complaint_topic = 'none'`
+  means no complaint.
+- SCD2 rules (join customers only via `customer_sk`), the 8 star-schema joins (each already proven
+  by a dbt `relationships` test), and 4 example queries that teach patterns. The examples are
+  deliberately different from the benchmark questions.
+
+### Evaluation (`genie/benchmarks.sql`)
+10 questions with hand-written ground-truth SQL and expected results, written before seeing
+Genie's answers.
+
+| Version | Correct | What changed |
+|---|---|---|
+| Tables + dbt docs only | 7 / 10 | – |
+| + instructions, joins, examples | 8 / 10 | 3 fixed, **2 regressed** |
+| + revenue rule scoped correctly | **10 / 10** | regressions fixed |
+
+- **Baseline failures were all missing business definitions**, not SQL skill: revenue computed from
+  `payment_value` (incl. freight and installment interest); canceled orders included in revenue;
+  `'none'` listed as a complaint topic. Joins, including the SCD2 point-in-time customer join, were
+  already right from the documentation alone.
+- **The first tuning caused 2 regressions:** a rule "revenue *and order counts* exclude canceled
+  orders" made "orders placed in 2017" drop from 45,101 to 44,379. Scoping the rule to revenue fixed
+  it. Without benchmarks, this silent change would have reached every user.
+- **Genie's built-in judge is stricter than the business question:** it marked 4 correct answers as
+  Bad because of rounding, relabelled booleans or extra columns. I reviewed each one against the
+  results, and counted it as correct only when the numbers matched.
+- I stopped after one fix round, to avoid overfitting the instructions to the benchmark questions.
+
+**Insight from the benchmark answers:** late deliveries average **2.57 stars vs 4.29** on time, and
+among negative reviews the top complaint is **missing items** (3,659), just ahead of late delivery
+(3,391).
+
+![Genie answer: complaints in 2018](docs/genie_answer_1.png)
+![Genie answer: monthly orders chart](docs/genie_answer_2.png)
+![Generated SQL](docs/genie_sql.png)
+![Benchmarks after tuning](docs/genie_benchmarks.png)
