@@ -272,7 +272,7 @@ models:
         data_tests:
           - accepted_values:
               arguments:
-                values: [late_delivery, damaged_item, wrong_item, missing_item, product_quality,
+                values: [damaged_item, wrong_item, missing_item, product_quality,
                          seller_communication, refund_or_return, other, none]
       - name: prompt_version
         description: Version of the LLM prompt that produced the enrichment (v2 or v3).
