@@ -1,3 +1,37 @@
+## Architecture
+```mermaid
+flowchart LR
+    subgraph SRC["Source"]
+        PG[("Neon Postgres<br/>8 Olist tables<br/>+ change simulator")]
+    end
+
+    subgraph AZ["Azure"]
+        ADF["ADF pipeline<br/>metadata-driven<br/>incremental watermarks"]
+        ADLS[("ADLS Gen2<br/>landing zone<br/>Parquet")]
+    end
+
+    subgraph DBX["Azure Databricks · Unity Catalog"]
+        BR["Bronze<br/>Auto Loader"]
+        SI["Silver<br/>streaming MERGE<br/>dedup + cleaning"]
+        AI["LLM enrichment<br/>ai_query · Llama 3.3 70B<br/>translation, sentiment, topic"]
+        GO["Gold · dbt<br/>star schema + SCD2<br/>39 tests"]
+        HC["Data health checks<br/>8 rules + LLM summary"]
+    end
+
+    subgraph USE["Consumption"]
+        GE["Genie<br/>text-to-SQL"]
+        PBI["Power BI<br/>PBIP report"]
+        MAIL["Email alert"]
+    end
+
+    GH["GitHub Actions<br/>dbt CI in ci schema"]
+
+    PG --> ADF --> ADLS --> BR --> SI --> AI --> GO --> HC --> MAIL
+    GO --> GE
+    GO --> PBI
+    ADF -. "triggers job via managed identity" .-> BR
+    GH -. "tests every dbt change" .-> GO
+```
 # Olist AI-Enriched Lakehouse (Azure)
 
 Migrating a legacy PostgreSQL source to an Azure lakehouse
