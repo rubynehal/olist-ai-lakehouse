@@ -228,3 +228,7 @@ data/
 dbt/target/
 dbt/logs/
 dbt/dbt_packages/
+# Power BI: imported data cache and local user settings (not code)
+powerbi/**/.pbi/cache.abf
+powerbi/**/.pbi/localSettings.json
+*.pbix

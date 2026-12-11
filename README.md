@@ -16,6 +16,7 @@ Migrating a legacy PostgreSQL source to an Azure lakehouse
 - Day 8: dbt data quality (39 tests incl. 4 custom), source freshness, docs persisted to Unity Catalog, lineage graph. Daily data health check (8 checks) with an LLM-written alert email
 - Day 9: orchestration (ADF → Databricks Job via managed identity), end-to-end test, dbt CI with GitHub Actions
 - Day 10: Genie text-to-SQL on gold, evaluated with 10 benchmark questions (7/10 → 10/10)
+- Day 11: Power BI report on gold (star-schema model, shared DAX definitions validated against the Genie benchmarks)
 
 ## Source data (initial load)
 | Table | Rows |
@@ -552,3 +553,59 @@ among negative reviews the top complaint is **missing items** (3,659), just ahea
 ![Genie answer: monthly orders chart](docs/genie_answer_2.png)
 ![Generated SQL](docs/genie_sql.png)
 ![Benchmarks after tuning](docs/genie_benchmarks.png)
+
+Day 11: Power BI report
+
+`powerbi/olist_report.pbip` is a Power BI Project: the model (TMDL) and the report (JSON) are
+plain text in Git, so the DAX is reviewable. The imported data cache is git-ignored.
+A PDF export is in `docs/olist_report.pdf`.
+
+**Connection:** Azure Databricks connector → `wh-olist`, **Import mode**. The data is small and
+refreshed daily by the job, so visuals are instant and the warehouse only runs during refresh.
+
+**Model:** the dbt star schema with 6 many-to-one, single-direction relationships.
+`fct_order_items` and `fct_reviews` are filtered through `fct_orders`, so date and customer
+filters reach every fact without ambiguous paths. Customers join on `customer_sk`, so "revenue
+by state" uses where the customer lived at the time of the order (SCD2). Power BI refused a
+relationship on `customer_id`, because the SCD2 dimension has two rows for customers who moved.
+`dim_date` is marked as the date table, and auto date/time is off.
+
+**One set of business definitions across dbt, Genie and Power BI:**
+
+| Measure | Definition |
+|---|---|
+| Revenue | Item price excl. freight, excluding canceled/unavailable orders |
+| Orders | Distinct orders, all statuses |
+| Late Rate % | Late ÷ delivered orders with a known delivery status |
+| Negative Review % | Negative ÷ LLM-enriched reviews |
+| Complaint Reviews | Enriched reviews whose topic is not `none` |
+
+**Validated against SQL ground truth before building any pages** (the same answers Genie was
+benchmarked on): orders in 2017 = 45,101; Jan 2018 revenue = 945,456; top category
+health_beauty = 1,276,177; MA late rate 19.7%; review score late 2.57 vs on time 4.29;
+installments 51.4%; complaint topics in negative reviews match exactly.
+
+![Validation page](docs/powerbi_validation.png)
+
+**Validation caught two DAX bugs:** `Late Rate %` showed 100% for every state, and every
+complaint topic showed the same total. In both, a `CALCULATE` filter on a column replaced the
+visual's own filter on that same column. Fixed with `KEEPFILTERS`, which intersects instead of
+overwriting.
+
+### Pages (Jan 2017 – Aug 2018; earlier and later months are incomplete)
+**1. Sales overview:** revenue R$ 13.4M, ~99K orders, average order R$ 137, 51% paid in
+installments. The monthly trend shows strong growth in 2017, the Black Friday peak in Nov 2017
+and a plateau in 2018. São Paulo generates R$ 5.2M, almost 3× Rio de Janeiro.
+
+![Sales overview](docs/powerbi_sales.png)
+
+**2. Delivery and reviews:** the national late rate is 8.1% with 12.5 average delivery days.
+The late rate spikes after Black Friday 2017 and again in Feb–Mar 2018 (above 20%); delivery
+time fell from 16.9 to 7.7 days during 2018. Maranhão has the highest late rate (19.7%).
+Late orders average **2.57★ vs 4.29★** on time. Late delivery is the most frequent complaint
+overall, while missing items lead among negative reviews.
+
+![Delivery and reviews](docs/powerbi_delivery_reviews.png)
+
+Side finding: 408 reviews belong to orders marked delivered but with no delivery date. They
+average 2.08★, so missing delivery tracking may hide real delivery failures.

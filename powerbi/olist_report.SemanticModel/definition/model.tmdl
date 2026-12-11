@@ -1,0 +1,26 @@
+model Model
+	culture: en-IN
+	defaultPowerBIDataSourceVersion: powerBI_V3
+	sourceQueryCulture: en-IN
+	valueFilterBehavior: independent
+	dataAccessOptions
+		legacyRedirects
+		returnErrorValuesAsNull
+
+annotation __PBI_TimeIntelligenceEnabled = 0
+
+annotation PBI_QueryOrder = ["dim_customer","dim_date","dim_product","dim_seller","fct_order_items","fct_orders","fct_reviews","_Measures"]
+
+annotation PBI_ProTooling = ["DevMode"]
+
+ref table dim_customer
+ref table dim_date
+ref table dim_product
+ref table dim_seller
+ref table fct_order_items
+ref table fct_orders
+ref table fct_reviews
+ref table _Measures
+
+ref cultureInfo en-IN
+

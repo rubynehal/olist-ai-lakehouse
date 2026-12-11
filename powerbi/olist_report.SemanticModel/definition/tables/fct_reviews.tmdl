@@ -1,0 +1,120 @@
+table fct_reviews
+	lineageTag: 6a8f88e0-f1db-494d-b57c-ab82efde5c0c
+
+	column review_id
+		dataType: string
+		lineageTag: 6f4e06dd-36cc-4af8-a445-02758528a54d
+		summarizeBy: none
+		sourceColumn: review_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column order_id
+		dataType: string
+		isHidden
+		lineageTag: f02fce0b-fa74-44da-980f-e97d39e113b9
+		summarizeBy: none
+		sourceColumn: order_id
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_id
+		dataType: string
+		lineageTag: 13538308-7a21-4b12-8df8-1061ffe8ec9d
+		summarizeBy: none
+		sourceColumn: customer_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column review_date_key
+		dataType: int64
+		isHidden
+		formatString: 0
+		lineageTag: 52f7daf9-4994-4808-91e0-6f4f0da88b3c
+		summarizeBy: sum
+		sourceColumn: review_date_key
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column review_score
+		dataType: int64
+		formatString: 0
+		lineageTag: 4611deb0-e46f-48b8-8eb1-60399f7c095a
+		summarizeBy: sum
+		sourceColumn: review_score
+
+		annotation SummarizationSetBy = Automatic
+
+	column has_text
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 9aad1cae-837f-4cb0-af77-3d67d3433ae4
+		summarizeBy: none
+		sourceColumn: has_text
+
+		annotation SummarizationSetBy = Automatic
+
+	column sentiment
+		dataType: string
+		lineageTag: 3baa1828-a750-4985-a03b-2a676016cd7f
+		summarizeBy: none
+		sourceColumn: sentiment
+
+		annotation SummarizationSetBy = Automatic
+
+	column sentiment_score
+		dataType: double
+		lineageTag: 914a964e-7388-4846-9662-1343f89c2826
+		summarizeBy: sum
+		sourceColumn: sentiment_score
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column complaint_topic
+		dataType: string
+		lineageTag: e630a068-1fb0-436c-9aea-ae91b1d2a817
+		summarizeBy: none
+		sourceColumn: complaint_topic
+
+		annotation SummarizationSetBy = Automatic
+
+	column prompt_version
+		dataType: string
+		isHidden
+		lineageTag: 360d1f0f-9f4a-41c9-a8eb-fb6f093ee6a7
+		summarizeBy: none
+		sourceColumn: prompt_version
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_enriched
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: a2b94f66-8d7a-492f-b93f-bcbbebfa2f9f
+		summarizeBy: none
+		sourceColumn: is_enriched
+
+		annotation SummarizationSetBy = Automatic
+
+	partition fct_reviews = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs("adb-7405608375941795.15.azuredatabricks.net", "/sql/1.0/warehouses/211cd03dd2c21b1f", [Catalog="olist", Database="gold", QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", Protocol=null]),
+				    fct_reviews_gold_olist_Table = Source{[Item="fct_reviews",Schema="gold",Catalog="olist",Kind="Table"]}[Data],
+				    #"Removed Columns" = Table.RemoveColumns(fct_reviews_gold_olist_Table,{"review_comment_title", "review_comment_message", "review_en"})
+				in
+				    #"Removed Columns"
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

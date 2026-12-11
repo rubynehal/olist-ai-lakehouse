@@ -1,0 +1,103 @@
+table dim_customer
+	lineageTag: 6b8804f9-ab61-4944-9f96-840b578b2ffe
+
+	column customer_sk
+		dataType: string
+		isHidden
+		lineageTag: 9c581c84-81f5-4647-965e-bf2494ba2def
+		summarizeBy: none
+		sourceColumn: customer_sk
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_id
+		dataType: string
+		lineageTag: 52ce78f4-7ed4-4214-bf78-1ea7e8a57f97
+		summarizeBy: none
+		sourceColumn: customer_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_unique_id
+		dataType: string
+		lineageTag: 8c3b9387-43df-4850-8749-363942f3724a
+		summarizeBy: none
+		sourceColumn: customer_unique_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_zip_code_prefix
+		dataType: string
+		lineageTag: a78d0d0c-70c9-4ad0-a239-1bdd0015a660
+		summarizeBy: none
+		sourceColumn: customer_zip_code_prefix
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_city
+		dataType: string
+		lineageTag: 4e0864cd-ae2e-4f60-afa1-8b4d3199ecbe
+		summarizeBy: none
+		sourceColumn: customer_city
+
+		annotation SummarizationSetBy = Automatic
+
+	column customer_state
+		dataType: string
+		lineageTag: 1cf465d2-a1f8-4606-b073-d589b13a60b9
+		summarizeBy: none
+		sourceColumn: customer_state
+
+		annotation SummarizationSetBy = Automatic
+
+	column version_no
+		dataType: int64
+		formatString: 0
+		lineageTag: f946d76e-e99f-44ac-8a52-90e7981c8aca
+		summarizeBy: sum
+		sourceColumn: version_no
+
+		annotation SummarizationSetBy = Automatic
+
+	column valid_from
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: c3ae120a-e30a-456d-b821-c5b9ecbbbe97
+		summarizeBy: none
+		sourceColumn: valid_from
+
+		annotation SummarizationSetBy = Automatic
+
+	column valid_to
+		dataType: dateTime
+		formatString: General Date
+		lineageTag: 75ca0a3c-a551-4bbb-b4dd-4850f4839133
+		summarizeBy: none
+		sourceColumn: valid_to
+
+		annotation SummarizationSetBy = Automatic
+
+	column is_current
+		dataType: boolean
+		formatString: """TRUE"";""TRUE"";""FALSE"""
+		lineageTag: 31e95f5c-e067-412d-b239-0e4cbb821688
+		summarizeBy: none
+		sourceColumn: is_current
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_customer = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs("adb-7405608375941795.15.azuredatabricks.net", "/sql/1.0/warehouses/211cd03dd2c21b1f", [Catalog="olist", Database="gold", QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", Protocol=null]),
+				    dim_customer_gold_olist_Table = Source{[Item="dim_customer",Schema="gold",Catalog="olist",Kind="Table"]}[Data]
+				in
+				    dim_customer_gold_olist_Table
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

@@ -1,0 +1,102 @@
+table fct_order_items
+	lineageTag: 76073dfb-f8ad-451d-9369-c2abcea8b72c
+
+	column order_id
+		dataType: string
+		isHidden
+		lineageTag: 131256ae-903e-4cff-bd9c-e2c55c444c85
+		summarizeBy: none
+		sourceColumn: order_id
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column order_item_id
+		dataType: int64
+		formatString: 0
+		lineageTag: f75538e7-b454-41a3-844e-4306ef1cc267
+		summarizeBy: sum
+		sourceColumn: order_item_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_id
+		dataType: string
+		isHidden
+		lineageTag: 60d03459-150e-4c8b-8c2b-1fe1ae37f449
+		summarizeBy: none
+		sourceColumn: product_id
+
+		changedProperty = IsHidden
+
+		annotation SummarizationSetBy = Automatic
+
+	column seller_id
+		dataType: string
+		lineageTag: c047cddb-fc09-4825-b734-7bf021330e2c
+		summarizeBy: none
+		sourceColumn: seller_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column order_date_key
+		dataType: int64
+		formatString: 0
+		lineageTag: 6a2951f0-64e2-47f7-80d5-702741ad0094
+		summarizeBy: sum
+		sourceColumn: order_date_key
+
+		annotation SummarizationSetBy = Automatic
+
+	column order_status
+		dataType: string
+		lineageTag: 8be90d0c-65f2-4832-9cc9-f5a320ea30bf
+		summarizeBy: none
+		sourceColumn: order_status
+
+		annotation SummarizationSetBy = Automatic
+
+	column price
+		dataType: double
+		lineageTag: 401a4e70-43c4-426b-8288-7292b7e7460f
+		summarizeBy: sum
+		sourceColumn: price
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column freight_value
+		dataType: double
+		lineageTag: eb1f17be-2c6c-441a-aa43-2f90ecbc33fe
+		summarizeBy: sum
+		sourceColumn: freight_value
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column item_total
+		dataType: double
+		lineageTag: 37960f3d-a3a4-424f-a8a9-2beebd2a1e83
+		summarizeBy: sum
+		sourceColumn: item_total
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition fct_order_items = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs("adb-7405608375941795.15.azuredatabricks.net", "/sql/1.0/warehouses/211cd03dd2c21b1f", [Catalog="olist", Database="gold", QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", Protocol=null]),
+				    fct_order_items_gold_olist_Table = Source{[Item="fct_order_items",Schema="gold",Catalog="olist",Kind="Table"]}[Data]
+				in
+				    fct_order_items_gold_olist_Table
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

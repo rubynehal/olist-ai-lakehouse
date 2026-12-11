@@ -1,0 +1,40 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.15.0/schema.json",
+  "name": "aacafdf2d0be2323864a",
+  "position": {
+    "x": 618.75,
+    "y": 707.5,
+    "z": 8000,
+    "height": 300,
+    "width": 380,
+    "tabOrder": 8000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Validation against SQL ground truth (genie/benchmarks.sql), 2026-12-10:"
+                  }
+                ]
+              },
+              {
+                "textRuns": [
+                  {
+                    "value": "Q1 ✓  Q2 ✓  Q3 ✓  Q4 ✓  Q5 ✓  Q6 ✓  Q8 ✓  Q9 ✓"
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "drillFilterOtherVisuals": true
+  }
+}

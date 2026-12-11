@@ -1,0 +1,110 @@
+table dim_product
+	lineageTag: 09dd1f1b-d1d0-4883-a5b0-e7700e1afd5e
+
+	column product_id
+		dataType: string
+		lineageTag: 4b096dc7-a7e7-4134-8f6c-7026a22cf04b
+		summarizeBy: none
+		sourceColumn: product_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_category_name
+		dataType: string
+		lineageTag: 02c22260-dc19-4b4a-940b-d8c3c2419195
+		summarizeBy: none
+		sourceColumn: product_category_name
+
+		annotation SummarizationSetBy = Automatic
+
+	column category_en
+		dataType: string
+		lineageTag: 6310c9f9-8aa9-49d2-9be4-87d56be1aaf3
+		summarizeBy: none
+		sourceColumn: category_en
+
+		annotation SummarizationSetBy = Automatic
+
+	column product_name_length
+		dataType: double
+		lineageTag: a8b378e8-6351-4f42-ba03-4f307280e144
+		summarizeBy: none
+		sourceColumn: product_name_length
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_description_length
+		dataType: double
+		lineageTag: e4787ab9-d130-4f9e-85b3-919e7505c1bb
+		summarizeBy: none
+		sourceColumn: product_description_length
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_photos_qty
+		dataType: double
+		lineageTag: cf64316e-79b3-4653-ac23-bf8dbbb44595
+		summarizeBy: none
+		sourceColumn: product_photos_qty
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_weight_g
+		dataType: double
+		lineageTag: 009c9b16-ccdc-4ed3-8c30-4128f97ff617
+		summarizeBy: none
+		sourceColumn: product_weight_g
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_length_cm
+		dataType: double
+		lineageTag: 36a9e848-a62e-43f4-aab8-8979b85458f3
+		summarizeBy: none
+		sourceColumn: product_length_cm
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_height_cm
+		dataType: double
+		lineageTag: 01890a6f-74f0-4b8e-b047-a23ba37d04aa
+		summarizeBy: none
+		sourceColumn: product_height_cm
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	column product_width_cm
+		dataType: double
+		lineageTag: 851cee6d-8fad-4c13-b8ae-67dcd0174433
+		summarizeBy: none
+		sourceColumn: product_width_cm
+
+		annotation SummarizationSetBy = Automatic
+
+		annotation PBI_FormatHint = {"isGeneralNumber":true}
+
+	partition dim_product = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs("adb-7405608375941795.15.azuredatabricks.net", "/sql/1.0/warehouses/211cd03dd2c21b1f", [Catalog="olist", Database="gold", QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", Protocol=null]),
+				    dim_product_gold_olist_Table = Source{[Item="dim_product",Schema="gold",Catalog="olist",Kind="Table"]}[Data]
+				in
+				    dim_product_gold_olist_Table
+
+	annotation PBI_NavigationStepName = Navigation
+
+	annotation PBI_ResultType = Table
+

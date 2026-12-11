@@ -1,0 +1,46 @@
+table dim_seller
+	lineageTag: 8fceab20-403b-43dc-99f2-743373062999
+
+	column seller_id
+		dataType: string
+		lineageTag: db7b4d35-4674-41b9-9351-cde27a1e68b0
+		summarizeBy: none
+		sourceColumn: seller_id
+
+		annotation SummarizationSetBy = Automatic
+
+	column seller_zip_code_prefix
+		dataType: string
+		lineageTag: b341ec79-0d86-4f0d-bd56-d8fbf5583b25
+		summarizeBy: none
+		sourceColumn: seller_zip_code_prefix
+
+		annotation SummarizationSetBy = Automatic
+
+	column seller_city
+		dataType: string
+		lineageTag: 79c79348-f32c-4df3-99f2-2f2c0c77d875
+		summarizeBy: none
+		sourceColumn: seller_city
+
+		annotation SummarizationSetBy = Automatic
+
+	column seller_state
+		dataType: string
+		lineageTag: 8189cb23-b157-4971-a360-8dce1adf6139
+		summarizeBy: none
+		sourceColumn: seller_state
+
+		annotation SummarizationSetBy = Automatic
+
+	partition dim_seller = m
+		mode: import
+		source =
+				let
+				    Source = Databricks.Catalogs("adb-7405608375941795.15.azuredatabricks.net", "/sql/1.0/warehouses/211cd03dd2c21b1f", [Catalog="olist", Database="gold", QueryTags=null, EnableAutomaticProxyDiscovery=null, Implementation="2.0", Protocol=null]),
+				    dim_seller_gold_olist_Table = Source{[Item="dim_seller",Schema="gold",Catalog="olist",Kind="Table"]}[Data]
+				in
+				    dim_seller_gold_olist_Table
+
+	annotation PBI_ResultType = Table
+

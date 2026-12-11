@@ -1,0 +1,127 @@
+table _Measures
+	lineageTag: 988735bd-b2ce-4454-a72d-e247bedc0843
+
+	measure Revenue =
+			
+			CALCULATE (
+			    SUM ( fct_order_items[price] ),
+			    NOT fct_order_items[order_status] IN { "canceled", "unavailable" }
+			)
+		lineageTag: 87ae8527-8585-4af0-be7c-9625fd5d82a3
+
+		formatStringDefinition = "R$ #,##0"
+
+	measure Orders = DISTINCTCOUNT ( fct_orders[order_id] )
+		formatString: 0
+		lineageTag: cdf80c74-99ee-40b4-bde6-3041c6270163
+
+	measure 'Revenue Orders' =
+			
+			CALCULATE (
+			    [Orders],
+			    NOT fct_orders[order_status] IN { "canceled", "unavailable" }
+			)
+		formatString: 0
+		lineageTag: 2939b1be-cb3b-40c8-a0ad-8f0a4743f209
+
+	measure 'Avg Order Value' = DIVIDE ( [Revenue], [Revenue Orders] )
+		lineageTag: 8713b298-035c-4e47-9f89-09813983da86
+
+		formatStringDefinition = "R$ #,##0.00"
+
+	measure 'Installment Share %' =
+			
+			DIVIDE (
+			    CALCULATE ( [Orders], fct_orders[max_installments] > 1 ),
+			    CALCULATE ( [Orders], NOT ISBLANK ( fct_orders[max_installments] ) )
+			)
+		formatString: 0.0%;-0.0%;0.0%
+		lineageTag: efaec42c-34f8-4696-9fef-a19c37b8635e
+
+	measure 'Revenue Prev Month' =
+			
+			CALCULATE ( [Revenue], DATEADD ( dim_date[date_day], -1, MONTH ) )
+		lineageTag: 27eb6440-9cac-4e18-9697-6b54d3b33fe2
+
+		formatStringDefinition = "R$ #,##0"
+
+	measure 'Revenue MoM %' = DIVIDE ( [Revenue] - [Revenue Prev Month], [Revenue Prev Month] )
+		formatString: 0.0%;-0.0%;0.0%
+		lineageTag: 72e04dcf-5320-462a-b625-d09aec7f6cb7
+
+	measure 'Delivered Orders' =
+			
+			CALCULATE (
+			    [Orders],
+			    KEEPFILTERS ( fct_orders[order_status] = "delivered" ),
+			    KEEPFILTERS ( NOT ISBLANK ( fct_orders[is_late] ) )
+			)
+		formatString: 0
+		lineageTag: ad4e91c9-402f-4011-9a0a-cc0987e7e381
+
+	measure 'Late Orders' =
+			
+			CALCULATE (
+			    [Orders],
+			    KEEPFILTERS ( fct_orders[order_status] = "delivered" ),
+			    KEEPFILTERS ( fct_orders[is_late] = TRUE () )
+			)
+		formatString: 0
+		lineageTag: ddc7d458-05e8-4c52-92b4-118edb50dd3f
+
+	measure 'Late Rate %' = DIVIDE ( [Late Orders], [Delivered Orders] )
+		formatString: 0.0%;-0.0%;0.0%
+		lineageTag: fc38f671-eabf-49dd-a8f6-8423fc3c281a
+
+	measure 'Avg Delivery Days' = AVERAGE ( fct_orders[delivery_days] )
+		formatString: 0.0
+		lineageTag: 4a76a397-1f39-4a84-9758-b2741fe520c0
+
+	measure Reviews = COUNTROWS ( fct_reviews )
+		formatString: 0
+		lineageTag: 6db3a029-3e1f-4fca-a4b1-251fc893d7a5
+
+	measure 'Avg Review Score' = AVERAGE ( fct_reviews[review_score] )
+		formatString: 0.00
+		lineageTag: 0dc2a010-f69b-4d6a-a390-618706bd8269
+
+	measure 'Enriched Reviews' =
+			
+			CALCULATE ( [Reviews], KEEPFILTERS ( fct_reviews[is_enriched] = TRUE () ) )
+		formatString: 0
+		lineageTag: f3375550-18a6-4fbf-9e9f-2be3d53b1862
+
+	measure 'Negative Review %' =
+			
+			DIVIDE (
+			    CALCULATE ( [Enriched Reviews], KEEPFILTERS ( fct_reviews[sentiment] = "negative" ) ),
+			    [Enriched Reviews]
+			)
+		formatString: 0.0%;-0.0%;0.0%
+		lineageTag: 796225ed-035f-4f9b-bdb0-51e98d84cc4b
+
+	measure 'Complaint Reviews' =
+			
+			CALCULATE ( [Enriched Reviews], KEEPFILTERS ( fct_reviews[complaint_topic] <> "none" ) )
+		formatString: 0
+		lineageTag: 0558bf87-6ce5-4086-91bf-e0318f787a9f
+
+	column Column1
+		dataType: string
+		lineageTag: 44464b9c-7f61-4425-b38a-52a799638afc
+		summarizeBy: none
+		sourceColumn: Column1
+
+		annotation SummarizationSetBy = Automatic
+
+	partition _Measures = m
+		mode: import
+		source =
+				let
+				    Source = Table.FromRows(Json.Document(Binary.Decompress(Binary.FromText("i44FAA==", BinaryEncoding.Base64), Compression.Deflate)), let _t = ((type nullable text) meta [Serialized.Text = true]) in type table [Column1 = _t]),
+				    #"Changed Type" = Table.TransformColumnTypes(Source,{{"Column1", type text}})
+				in
+				    #"Changed Type"
+
+	annotation PBI_ResultType = Table
+
